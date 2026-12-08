@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Callahan News Ticker</title>
+  <style>
+    :root { --bar-h: 34px; --chip-w: 86px; }
+    html, body {
+      margin: 0; padding: 0;
+      background: transparent !important;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    /* Placement: change ONE class on <body> — "top" or "bottom" */
+    #ticker-bar {
+      position: fixed; left: 0; right: 0;
+      height: var(--bar-h);
+      display: none;               /* hidden until real headlines load */
+      background: rgba(0, 0, 0, 0.85);
+      z-index: 9999;
+    }
+    body.top    #ticker-bar { top: 0;    border-bottom: 2px solid #32CD32; }
+    body.bottom #ticker-bar { bottom: 0; border-top:    2px solid #32CD32; }
+    #ticker-bar.ready { display: block; }
+
+    /* Fixed NEWS chip — never scrolls */
+    #news-chip {
+      position: absolute; left: 0; top: 0;
+      width: var(--chip-w); height: var(--bar-h);
+      background: #FF0000; color: #FFFFFF;
+      font-family: 'Arial Black', Arial, sans-serif;
+      font-size: 17px; letter-spacing: 1px;
+      display: flex; align-items: center; justify-content: center;
+      text-shadow: 1px 1px 2px #000;
+      z-index: 3;
+    }
+
+    /* Scrolling lane */
+    #scroll-viewport {
+      position: absolute; left: var(--chip-w); right: 0; top: 0;
+      height: var(--bar-h);
+      overflow: hidden;
+    }
+    #scroll-track {
+      display: inline-flex;
+      white-space: nowrap;
+      height: var(--bar-h);
+      align-items: center;
+      will-change: transform;
+      animation: ticker-scroll 75s linear infinite;
+    }
+    .scroll-content {
+      display: inline-block;
+      color: #32CD32;
+      font-size: 19px; font-weight: bold;
+      text-shadow: 2px 2px 2px #000;
+      padding-right: 0;
+    }
+    .sep { color: #FFD700; }
+
+    /* Pure CSS scrolling — GPU transform, no JS animation */
+    @keyframes ticker-scroll {
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+  </style>
+</head>
+<body class="top">
+  <div id="ticker-bar">
+    <div id="news-chip">NEWS</div>
+    <div id="scroll-viewport">
+      <div id="scroll-track">
+        <span class="scroll-content" id="content-a"></span>
+        <span class="scroll-content" id="content-b"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let lastGood = [];   // last verified headlines — the integrity failsafe
+
+    function buildScroll(headlines) {
+      const text = headlines
+        .map(h => h.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join(' <span class="sep">///</span> ') + ' <span class="sep">///</span> ';
+      if (!text.trim()) return false;
+      document.getElementById('content-a').innerHTML = text;
+      document.getElementById('content-b').innerHTML = text;
+
+      // Set the pass duration from content width (~65 px/sec, clamped 60–90s)
+      const track = document.getElementById('scroll-track');
+      track.style.animation = 'none';
+      void track.offsetWidth; // restart animation cleanly
+      const halfWidth = document.getElementById('content-a').offsetWidth;
+      const secs = Math.min(90, Math.max(60, Math.round(halfWidth / 65)));
+      track.style.animation = `ticker-scroll ${secs}s linear infinite`;
+      return true;
+    }
+
+    async function loadHeadlines() {
+      try {
+        const res = await fetch('./headlines.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('bad status');
+        const data = await res.json();
+        const list = Array.isArray(data.headlines) ? data.headlines : [];
+        if (list.length > 0 && buildScroll(list)) {
+          lastGood = list;
+          document.getElementById('ticker-bar').classList.add('ready');
+        } else if (lastGood.length === 0) {
+          document.getElementById('ticker-bar').classList.remove('ready');
+        }
+        // on empty/invalid data with lastGood present: keep showing lastGood
+      } catch (e) {
+        // Fetch failed: keep last good headlines on screen.
+        // If none have ever loaded, the bar simply stays hidden —
+        // no error text, no placeholder, ever reaches the stream.
+        if (lastGood.length === 0) {
+          document.getElementById('ticker-bar').classList.remove('ready');
+        }
+      }
+    }
+
+    loadHeadlines();
+    setInterval(loadHeadlines, 15 * 60 * 1000); // refresh every 15 min
+  </script>
+</body>
+</html>
