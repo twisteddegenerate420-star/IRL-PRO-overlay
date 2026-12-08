@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Callahan Guest Stream</title>
+<style>
+  body, html { margin:0; padding:0; background:transparent !important; overflow:hidden; }
+  #box {
+    position:absolute; display:none;
+    border:3px solid #00FF00; border-radius:10px; overflow:hidden;
+    box-shadow:0 0 18px rgba(0,0,0,0.9); background:#000;
+  }
+  #box iframe, #box video { width:100%; height:100%; border:0; display:block; }
+  #tag {
+    position:absolute; top:0; left:0; z-index:5;
+    background:#FF0000; color:#fff; font-family:'Courier New',monospace;
+    font-weight:bold; font-size:13px; padding:2px 8px; letter-spacing:1px;
+  }
+</style>
+</head>
+<body>
+<div id="box"><div id="tag">GUEST</div></div>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script>
+  // Remote switchboard: Muse edits guest.json; this page polls it and obeys.
+  // {"show":true,"type":"youtube","id":"VIDEO_ID","label":"GUEST",
+  //  "pos":"top-right","width":520}
+  // type: "youtube" (id = video id, or "channel:UC..." for a channel's live),
+  //       "hls"     (id = .m3u8 URL)
+  const box = document.getElementById('box');
+  const tag = document.getElementById('tag');
+  let currentKey = '';
+
+  function place(pos, width) {
+    const W = width || 520;
+    const H = Math.round(W * 9 / 16);
+    box.style.width = W + 'px'; box.style.height = H + 'px';
+    box.style.top = box.style.bottom = box.style.left = box.style.right = 'auto';
+    if (pos === 'top-right')    { box.style.top = '48px';  box.style.right = '15px'; }
+    else if (pos === 'top-left'){ box.style.top = '48px';  box.style.left = '15px'; }
+    else if (pos === 'bottom-right') { box.style.bottom = '290px'; box.style.right = '15px'; }
+    else if (pos === 'bottom-left')  { box.style.bottom = '290px'; box.style.left = '15px'; }
+    else if (pos === 'bottom-center'){ box.style.bottom = '15px'; box.style.left = '50%'; box.style.transform = 'translateX(-50%)'; return; }
+    box.style.transform = 'none';
+  }
+
+  function showGuest(cfg) {
+    const key = JSON.stringify(cfg);
+    if (key === currentKey && box.style.display === 'block') return;
+    currentKey = key;
+    place(cfg.pos, cfg.width);
+    tag.textContent = cfg.label || 'GUEST';
+    box.innerHTML = ''; box.appendChild(tag);
+    if (cfg.type === 'youtube') {
+      const f = document.createElement('iframe');
+      let src;
+      if (String(cfg.id).startsWith('channel:')) {
+        src = 'https://www.youtube-nocookie.com/embed/live_stream?channel=' + cfg.id.slice(8);
+      } else {
+        src = 'https://www.youtube-nocookie.com/embed/' + cfg.id;
+      }
+      src += (src.includes('?') ? '&' : '?') + 'autoplay=1&mute=0&controls=0&rel=0&modestbranding=1&playsinline=1';
+      f.src = src; f.allow = 'autoplay; encrypted-media; picture-in-picture'; f.allowFullscreen = false;
+      box.appendChild(f);
+    } else if (cfg.type === 'hls') {
+      const v = document.createElement('video');
+      v.autoplay = true; v.muted = false; v.playsInline = true;
+      if (window.Hls && Hls.isSupported()) {
+        const h = new Hls(); h.loadSource(cfg.id); h.attachMedia(v);
+      } else { v.src = cfg.id; }
+      box.appendChild(v);
+    }
+    box.style.display = 'block';
+  }
+
+  function hideGuest() {
+    currentKey = '';
+    box.style.display = 'none';
+    box.innerHTML = ''; box.appendChild(tag);
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch('./guest.json?_t=' + Date.now(), { cache: 'no-store' });
+      const cfg = await res.json();
+      if (cfg && cfg.show && cfg.id) showGuest(cfg); else hideGuest();
+    } catch (e) { /* keep current state on a failed poll — never flash errors */ }
+  }
+  poll();
+  setInterval(poll, 15000);
+</script>
+</body>
+</html>
