@@ -1,0 +1,101 @@
+name: Update diesel price
+
+# Keeps diesel.json (read by index.html) current with the U.S. national
+# average retail diesel price. Primary source: FRED series GASDESW
+# (key-free CSV; FRED republishes EIA's weekly U.S. No. 2 diesel retail
+# price). Fallback 1: EIA's own Diesel Fuel Update page.
+# Fallback 2: AAA's daily national average page.
+# If all sources fail, the job fails WITHOUT touching diesel.json,
+# so the overlay keeps showing the last real price instead of a fake one.
+#
+# Install at: .github/workflows/update-diesel.yml in the IRL-PRO-overlay repo.
+
+on:
+  schedule:
+    - cron: '15 11 * * *'   # daily ~11:15 UTC (05:15 CST / 06:15 CDT)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-diesel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest diesel price and write diesel.json
+        run: |
+          python3 - << 'PYEOF'
+          import csv, io, json, re, sys, urllib.request
+          from datetime import date
+
+          def fetch(url):
+              req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return r.read().decode('utf-8', 'replace')
+
+          price, pdate = None, None
+
+          # Primary: FRED GASDESW (weekly EIA diesel retail, key-free CSV)
+          try:
+              text = fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=GASDESW')
+              rows = [row for row in csv.reader(io.StringIO(text))
+                      if len(row) == 2 and row[1] not in ('', '.')]
+              d, v = rows[-1]
+              price, pdate = float(v), d
+              print(f'FRED GASDESW: {price} on {pdate}')
+          except Exception as e:
+              print(f'FRED failed: {e}')
+
+          # Fallback 1: EIA Diesel Fuel Update page — U.S. row of the diesel
+          # table (of the page's two U.S. rows, diesel is the higher value;
+          # gasoline is the lower one). Same weekly EIA release as FRED,
+          # straight from the source agency.
+          if price is None:
+              try:
+                  html = fetch('https://www.eia.gov/petroleum/gasdiesel/')
+                  rows = re.findall(
+                      r'pet_pri_gnd_dcus_nus_w\.htm">U\.S\.</a></td>\s*'
+                      r'<td>([\d.]+)</td>\s*<td>([\d.]+)</td>\s*<td>([\d.]+)</td>',
+                      html)
+                  if len(rows) < 2:
+                      raise ValueError(f'EIA U.S. rows not found: {len(rows)}')
+                  price = max(float(r[2]) for r in rows)
+                  if not (3.5 <= price <= 9.0):
+                      raise ValueError(f'EIA price out of range: {price}')
+                  pdate = date.today().isoformat()
+                  print(f'EIA direct: {price} on {pdate}')
+              except Exception as e:
+                  print(f'EIA failed: {e}')
+
+          # Fallback 2: AAA daily national averages (Diesel = 4th price in "Current Avg." row)
+          if price is None:
+              try:
+                  html = fetch('https://gasprices.aaa.com/?state=US')
+                  i = html.find('Current Avg')
+                  if i < 0:
+                      raise ValueError('Current Avg row not found')
+                  prices = re.findall(r'\$(\d+\.\d+)', html[i:i + 3000])
+                  if len(prices) < 4:
+                      raise ValueError('price row too short')
+                  price, pdate = float(prices[3]), date.today().isoformat()
+                  print(f'AAA: {price} on {pdate}')
+              except Exception as e:
+                  print(f'AAA failed: {e}')
+
+          if price is None:
+              sys.exit('All diesel sources failed; diesel.json left unchanged')
+
+          with open('diesel.json', 'w') as f:
+              json.dump({'diesel': price, 'date': pdate}, f)
+          print('diesel.json written')
+          PYEOF
+
+      - name: Commit diesel.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add diesel.json
+          git diff --cached --quiet || git commit -m "Update diesel price"
+          git push
