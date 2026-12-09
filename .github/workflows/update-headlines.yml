@@ -1,0 +1,90 @@
+name: Update News Headlines
+
+# Installs at .github/workflows/update-headlines.yml in the IRL-PRO-overlay repo; the ticker lives in the ticker/ folder.
+# Fetches general-news headlines every 20 minutes and commits headlines.json
+# ONLY when the headlines actually changed. Stdlib-only Python.
+# Sources: NPR (primary) -> BBC World (fallback) -> Google News (last resort).
+# If every source fails, the job fails loudly and leaves the old
+# headlines.json untouched — the overlay keeps showing the last real
+# headlines, never an invented one.
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch headlines
+        run: |
+          python3 - <<'PYEOF'
+          import json, urllib.request, datetime
+          import xml.etree.ElementTree as ET
+
+          FEEDS = [
+              ("NPR", "https://feeds.npr.org/1001/rss.xml"),
+              ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+              ("Google News", "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"),
+          ]
+
+          def fetch(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return r.read()
+
+          def parse_titles(xml_bytes, source):
+              root = ET.fromstring(xml_bytes)
+              out = []
+              for item in root.findall('.//item'):
+                  t = (item.findtext('title') or '').strip()
+                  if not t:
+                      continue
+                  if source == "Google News" and ' - ' in t:
+                      t = t.rsplit(' - ', 1)[0].strip()  # strip outlet suffix
+                  out.append(t)
+                  if len(out) >= 10:
+                      break
+              return out
+
+          headlines, used = [], None
+          for name, url in FEEDS:
+              try:
+                  headlines = parse_titles(fetch(url), name)
+                  if len(headlines) >= 5:
+                      used = name
+                      break
+                  headlines = []
+              except Exception as e:
+                  print(f"{name} failed: {e}")
+
+          if not headlines:
+              raise SystemExit("ALL headline sources failed — leaving headlines.json untouched")
+
+          data = {
+              "updated": datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+              "source": used,
+              "headlines": headlines,
+          }
+          with open('ticker/headlines.json', 'w') as f:
+              json.dump(data, f, indent=2, ensure_ascii=False)
+          print(f"Wrote {len(headlines)} headlines from {used}")
+          PYEOF
+
+      - name: Commit if changed
+        run: |
+          git config user.name "ticker-bot"
+          git config user.email "ticker-bot@users.noreply.github.com"
+          git add ticker/headlines.json
+          if git diff --cached --quiet; then
+            echo "Headlines unchanged — no commit."
+          else
+            git commit -m "Update headlines"
+            git push
+          fi
