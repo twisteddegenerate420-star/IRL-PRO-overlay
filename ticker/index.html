@@ -88,13 +88,16 @@
       if (!text.trim()) return false;
       document.getElementById('content-a').innerHTML = text;
       document.getElementById('content-b').innerHTML = text;
+      // Bar must be VISIBLE before measuring, or offsetWidth reads 0
+      // and the duration collapses to the 60s floor (the blur bug).
+      document.getElementById('ticker-bar').classList.add('ready');
 
-      // Set the pass duration from content width (~30 px/sec, clamped 60–360s)
+      // Set the pass duration from content width (~30 px/sec, clamped 60–600s)
       const track = document.getElementById('scroll-track');
       track.style.animation = 'none';
       void track.offsetWidth; // restart animation cleanly
       const halfWidth = document.getElementById('content-a').offsetWidth;
-      const secs = Math.min(360, Math.max(60, Math.round(halfWidth / 30)));
+      const secs = Math.min(600, Math.max(60, Math.round(halfWidth / 30)));
       track.style.animation = `ticker-scroll ${secs}s linear infinite`;
       return true;
     }
