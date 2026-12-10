@@ -89,12 +89,12 @@
       document.getElementById('content-a').innerHTML = text;
       document.getElementById('content-b').innerHTML = text;
 
-      // Set the pass duration from content width (~45 px/sec, clamped 60–240s)
+      // Set the pass duration from content width (~30 px/sec, clamped 60–360s)
       const track = document.getElementById('scroll-track');
       track.style.animation = 'none';
       void track.offsetWidth; // restart animation cleanly
       const halfWidth = document.getElementById('content-a').offsetWidth;
-      const secs = Math.min(240, Math.max(60, Math.round(halfWidth / 45)));
+      const secs = Math.min(360, Math.max(60, Math.round(halfWidth / 30)));
       track.style.animation = `ticker-scroll ${secs}s linear infinite`;
       return true;
     }
