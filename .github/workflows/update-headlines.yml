@@ -49,20 +49,31 @@ jobs:
                   if source == "Google News" and ' - ' in t:
                       t = t.rsplit(' - ', 1)[0].strip()  # strip outlet suffix
                   out.append(t)
-                  if len(out) >= 10:
+                  if len(out) >= 20:
                       break
               return out
 
+          # Merge NPR + BBC World for ~20 stories (each feed alone caps ~10);
+          # Google News tops up / stands in if both fail.
           headlines, used = [], None
-          for name, url in FEEDS:
+          seen = set()
+          for name, url in FEEDS[:2]:
               try:
-                  headlines = parse_titles(fetch(url), name)
-                  if len(headlines) >= 5:
-                      used = name
-                      break
-                  headlines = []
+                  for t in parse_titles(fetch(url), name):
+                      if t.lower() not in seen:
+                          seen.add(t.lower())
+                          headlines.append(t)
               except Exception as e:
                   print(f"{name} failed: {e}")
+          if len(headlines) >= 5:
+              used = "NPR + BBC World"
+          else:
+              try:
+                  headlines = parse_titles(fetch(FEEDS[2][1]), "Google News")
+                  used = "Google News" if headlines else None
+              except Exception as e:
+                  print(f"Google News failed: {e}")
+          headlines = headlines[:20]
 
           if not headlines:
               raise SystemExit("ALL headline sources failed — leaving headlines.json untouched")
