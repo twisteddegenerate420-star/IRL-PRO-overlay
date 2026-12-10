@@ -92,12 +92,12 @@
       // and the duration collapses to the 60s floor (the blur bug).
       document.getElementById('ticker-bar').classList.add('ready');
 
-      // Set the pass duration from content width (~7.5 px/sec crawl, clamped 60–2400s)
+      // Set the pass duration from content width (~15 px/sec, clamped 60–1200s)
       const track = document.getElementById('scroll-track');
       track.style.animation = 'none';
       void track.offsetWidth; // restart animation cleanly
       const halfWidth = document.getElementById('content-a').offsetWidth;
-      const secs = Math.min(2400, Math.max(60, Math.round(halfWidth / 7.5)));
+      const secs = Math.min(1200, Math.max(60, Math.round(halfWidth / 15)));
       track.style.animation = `ticker-scroll ${secs}s linear infinite`;
       return true;
     }
