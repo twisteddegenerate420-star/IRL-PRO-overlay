@@ -79,7 +79,7 @@
 
   <script>
     let lastGood = [];   // last verified headlines — the integrity failsafe
-    let SPEED = 25;      // px/sec — overridden by speed.json, fetched fresh each cycle
+    let SPEED = 40;      // px/sec — matches speed.json; the file only changes it, never introduces it
 
     function buildScroll(headlines) {
       const text = headlines
@@ -136,8 +136,8 @@
       } catch (e) { /* keep current speed */ }
     }
 
-    loadHeadlines();
-    loadSpeed();
+    loadSpeed().then(loadHeadlines);            // speed first, then build — no wrong-speed first paint
+    setTimeout(loadSpeed, 60 * 1000);           // one early retry if the first ask hiccuped
     setInterval(() => { loadHeadlines(); loadSpeed(); }, 15 * 60 * 1000);
     // Self-reload with a cache-buster every 20 min, so page updates
     // (speed, size) reach the phone on their own — no layer re-adds.
