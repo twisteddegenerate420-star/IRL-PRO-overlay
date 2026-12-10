@@ -126,7 +126,14 @@
     }
 
     loadHeadlines();
-    setInterval(loadHeadlines, 15 * 60 * 1000); // refresh every 15 min
+    setInterval(loadHeadlines, 15 * 60 * 1000); // refresh headlines every 15 min
+    // Self-reload with a cache-buster every 20 min, so page updates
+    // (speed, size) reach the phone on their own — no layer re-adds.
+    setTimeout(() => {
+      const u = new URL(location.href);
+      u.searchParams.set('v', Date.now());
+      location.replace(u.toString());
+    }, 20 * 60 * 1000);
   </script>
 </body>
 </html>
