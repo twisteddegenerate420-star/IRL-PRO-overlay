@@ -79,6 +79,7 @@
 
   <script>
     let lastGood = [];   // last verified headlines — the integrity failsafe
+    let SPEED = 25;      // px/sec — overridden by speed.json, fetched fresh each cycle
 
     function buildScroll(headlines) {
       const text = headlines
@@ -97,7 +98,7 @@
       track.style.animation = 'none';
       void track.offsetWidth; // restart animation cleanly
       const halfWidth = document.getElementById('content-a').offsetWidth;
-      const secs = Math.min(1200, Math.max(60, Math.round(halfWidth / 25)));
+      const secs = Math.min(1200, Math.max(60, Math.round(halfWidth / SPEED)));
       track.style.animation = `ticker-scroll ${secs}s linear infinite`;
       return true;
     }
@@ -125,8 +126,19 @@
       }
     }
 
+    async function loadSpeed() {
+      try {
+        const res = await fetch('./speed.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const d = await res.json();
+        const v = parseFloat(d.speed);
+        if (v > 0 && v !== SPEED) { SPEED = v; if (lastGood.length) buildScroll(lastGood); }
+      } catch (e) { /* keep current speed */ }
+    }
+
     loadHeadlines();
-    setInterval(loadHeadlines, 15 * 60 * 1000); // refresh headlines every 15 min
+    loadSpeed();
+    setInterval(() => { loadHeadlines(); loadSpeed(); }, 15 * 60 * 1000);
     // Self-reload with a cache-buster every 20 min, so page updates
     // (speed, size) reach the phone on their own — no layer re-adds.
     setTimeout(() => {
